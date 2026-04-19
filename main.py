@@ -1,92 +1,102 @@
+
 import os
 import streamlit as st
 from dotenv import load_dotenv
-import google.generativeai as gen_ai
+from google.genai import Client
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Set Streamlit page configuration
-st.set_page_config(
-    page_title="Health Support Chatbot",
-    page_icon="🩺",  # Medical-related icon
-    layout="centered"
-)
+st.set_page_config(page_title="Mental Health Chatbot", page_icon="🧠")
 
-# Get API key from environment
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-gen_ai.configure(api_key=GOOGLE_API_KEY)
+client = Client(api_key=os.getenv("GOOGLE_API_KEY"))
 
-# Initialize the Generative Model (ensure model ID is correct)
-model = gen_ai.GenerativeModel("gemini-2.5-flash-lite")
+SYSTEM_PROMPT = """You are a compassionate mental health support chatbot.
+Respond with empathy, care, and helpful guidance.
+Always recommend professional help for serious concerns."""
 
+# ✅ Personalized keyword-based messages from your original code
+def get_personalized_response(user_input):
+    health_keywords = [
+        'fever', 'pain', 'headache', 'stress', 'anxiety',
+        'fatigue', 'sick', 'depressed', 'mental health'
+    ]
+    text = user_input.lower()
 
-# Helper function to map role (model or user)
-def map_role(role):
-    return "assistant" if role == "model" else role
-
-
-# Start or continue chat session
-if "chat_session" not in st.session_state:
-    st.session_state.chat_session = model.start_chat(history=[])
-
-# Title of the page
-st.title(" Mental Health Support Chatbot")
-
-# Display previous chat messages from history
-for message in st.session_state.chat_session.history:
-    with st.chat_message(map_role(message.role)):
-        st.markdown(message.parts[0].text)
-
-# User input for new message
-user_input = st.chat_input("How can I assist you with your health concerns today?")
-
-if user_input:
-    st.chat_message("User").markdown(user_input)  # Display user's message
-
-    # Define health-related keywords
-    health_keywords = ['fever', 'pain', 'headache', 'stress', 'anxiety', 'fatigue', 'sick', 'depressed',
-                       'mental health']
-    response = st.session_state.chat_session.send_message(user_input)  # Get response from AI
-
-    # If the input contains health-related keywords, give specific responses
-    if any(keyword in user_input.lower() for keyword in health_keywords):
-        # Supportive and empathetic response based on health-related keywords
-        if "stress" in user_input.lower() or "anxiety" in user_input.lower():
-            response_text = (
+    if any(keyword in text for keyword in health_keywords):
+        if "stress" in text or "anxiety" in text:
+            return (
                 "I'm really sorry you're feeling this way. It's important to take time for yourself. "
                 "Breathing exercises, mindfulness, and talking to someone you trust can help ease stress. "
                 "If you feel like you need professional help, don't hesitate to reach out to a therapist or counselor."
             )
-        elif "fever" in user_input.lower() or "pain" in user_input.lower():
-            response_text = (
+        elif "fever" in text or "pain" in text:
+            return (
                 "It sounds like you're not feeling well. It's important to stay hydrated and rest. "
                 "If symptoms persist, please see a healthcare provider to get a proper diagnosis."
             )
-        elif "headache" in user_input.lower():
-            response_text = (
-                "Headaches can be tough. Try drinking water, resting in a quiet, dark room, and applying a cold compress to your forehead. "
+        elif "headache" in text:
+            return (
+                "Headaches can be tough. Try drinking water, resting in a quiet, dark room, "
+                "and applying a cold compress to your forehead. "
                 "If headaches continue or worsen, consider seeing a doctor."
             )
-        elif "fatigue" in user_input.lower():
-            response_text = (
-                "Fatigue can be caused by many things. Be sure to get enough sleep, eat nutritious foods, and manage stress. "
-                "If you're feeling persistently tired, it might help to consult a doctor to rule out any underlying conditions."
+        elif "fatigue" in text:
+            return (
+                "Fatigue can be caused by many things. Be sure to get enough sleep, eat nutritious foods, "
+                "and manage stress. If you're feeling persistently tired, it might help to consult a "
+                "doctor to rule out any underlying conditions."
             )
         else:
-            response_text = (
-                "It's really important to listen to your body. If you're experiencing discomfort or health concerns, "
-                "I encourage you to reach out to a healthcare provider for personalized care."
+            return (
+                "It's really important to listen to your body. If you're experiencing discomfort or "
+                "health concerns, I encourage you to reach out to a healthcare provider for personalized care."
             )
     else:
-        # General supportive response if no health-related keywords
-        response_text = (
-            "I'm here to help. If you're facing any health issues or emotional concerns, feel free to share them, "
-            "and I'll provide the best guidance I can."
-        )
+        return None  # No keyword match → fall through to AI response
 
-    # Display assistant's empathetic response
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+st.title("🧠 Mental Health Support Chatbot")
+
+# ✅ STEP 1: Display all existing messages first
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+# ✅ STEP 2: Get new user input
+user_input = st.chat_input("How are you feeling today?")
+
+if user_input:
+    # ✅ STEP 3: Show user message immediately
+    with st.chat_message("user"):
+        st.markdown(user_input)
+
+    # ✅ STEP 4: Save user message
+    st.session_state.messages.append({"role": "user", "content": user_input})
+
+    # ✅ STEP 5: Check for personalized keyword response first
+    personalized = get_personalized_response(user_input)
+
     with st.chat_message("assistant"):
-        st.markdown(response_text)
+        if personalized:
+            # Use your custom hardcoded response
+            reply = personalized
+            st.markdown(reply)
+        else:
+            # Fall back to Gemini AI for everything else
+            with st.spinner("Thinking..."):
+                context = SYSTEM_PROMPT + "\n\n"
+                for msg in st.session_state.messages:
+                    context += f"{msg['role']}: {msg['content']}\n"
 
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash-lite",
+                    contents=context
+                )
+                reply = response.text
+            st.markdown(reply)
 
+    # ✅ STEP 6: Save assistant reply
+    st.session_state.messages.append({"role": "assistant", "content": reply})
